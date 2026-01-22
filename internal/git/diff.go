@@ -22,6 +22,8 @@ type DiffOpts struct {
 	Color bool
 	// If specified, compare only the specified paths.
 	Paths []string
+	// If specified, run the diff from this working directory.
+	Dir string
 }
 
 type Diff struct {
@@ -51,6 +53,7 @@ func (r *Repo) Diff(ctx context.Context, d *DiffOpts) (*Diff, error) {
 
 	output, err := r.Run(ctx, &RunOpts{
 		Args: args,
+		Dir:  d.Dir,
 	})
 	if err != nil {
 		return nil, err

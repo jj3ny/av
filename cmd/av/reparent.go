@@ -149,6 +149,9 @@ func (vm *reparentViewModel) createState() (*sequencerui.RestackState, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := vm.repo.CheckWorktreesClean(ctx, "av reparent"); err != nil {
+		return nil, err
+	}
 	if vm.repo.IsTrunkBranch(currentBranch) {
 		return nil, errors.New("current branch is a trunk branch")
 	}
@@ -163,6 +166,7 @@ func (vm *reparentViewModel) createState() (*sequencerui.RestackState, error) {
 	}
 	var state sequencerui.RestackState
 	state.InitialBranch = currentBranch
+	state.InitialWorktreeDir = vm.repo.Dir()
 	state.RelatedBranches = []string{currentBranch, reparentFlags.Parent}
 	ops, err := planner.PlanForReparent(
 		ctx,

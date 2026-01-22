@@ -70,6 +70,22 @@ func (r *Repo) Status(ctx context.Context) (GitStatus, error) {
 	return st, nil
 }
 
+func (r *Repo) StatusInDir(ctx context.Context, dir string) (GitStatus, error) {
+	out, err := r.Run(ctx, &RunOpts{
+		Args:      []string{"status", "--porcelain=v2", "--branch", "--untracked-files"},
+		Dir:       dir,
+		ExitError: true,
+	})
+	if err != nil {
+		return GitStatus{}, err
+	}
+	st := GitStatus{}
+	for line := range strings.SplitSeq(string(out.Stdout), "\n") {
+		parseGitStatusLine(line, &st)
+	}
+	return st, nil
+}
+
 func parseGitStatusLine(line string, st *GitStatus) {
 	if matches := patternBranchOID.FindStringSubmatch(line); len(matches) > 0 {
 		st.OID = matches[1]

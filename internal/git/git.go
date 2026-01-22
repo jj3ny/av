@@ -121,9 +121,13 @@ func (r *Repo) GetRemoteName() string {
 }
 
 func (r *Repo) Git(ctx context.Context, args ...string) (string, error) {
+	return r.GitInDir(ctx, r.repoDir, args...)
+}
+
+func (r *Repo) GitInDir(ctx context.Context, dir string, args ...string) (string, error) {
 	startTime := time.Now()
 	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = r.repoDir
+	cmd.Dir = dir
 	// Set the IN_AV_CLI environment variable to 1 to let the hooks invoked by git know it's
 	// part of av-cli invocation.
 	cmd.Env = append(os.Environ(), "IN_AV_CLI=1")
@@ -147,6 +151,8 @@ func (r *Repo) Git(ctx context.Context, args ...string) (string, error) {
 type RunOpts struct {
 	Args []string
 	Env  []string
+	// If specified, run git with this working directory (e.g., another worktree root).
+	Dir string
 	// If true, return a non-nil error if the command exited with a non-zero
 	// exit code.
 	ExitError bool
@@ -173,9 +179,13 @@ func (o Output) Lines() []string {
 }
 
 func (r *Repo) Cmd(ctx context.Context, args []string, env []string) *exec.Cmd {
+	return r.CmdInDir(ctx, r.repoDir, args, env)
+}
+
+func (r *Repo) CmdInDir(ctx context.Context, dir string, args []string, env []string) *exec.Cmd {
 	r.log.Debugf("git %s", args)
 	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = r.repoDir
+	cmd.Dir = dir
 	// Set the IN_AV_CLI environment variable to 1 to let the hooks invoked by git know it's
 	// part of av-cli invocation.
 	cmd.Env = append(os.Environ(), "IN_AV_CLI=1")
@@ -184,7 +194,11 @@ func (r *Repo) Cmd(ctx context.Context, args []string, env []string) *exec.Cmd {
 }
 
 func (r *Repo) Run(ctx context.Context, opts *RunOpts) (*Output, error) {
-	cmd := r.Cmd(ctx, opts.Args, opts.Env)
+	dir := r.repoDir
+	if opts.Dir != "" {
+		dir = opts.Dir
+	}
+	cmd := r.CmdInDir(ctx, dir, opts.Args, opts.Env)
 	var stdout, stderr bytes.Buffer
 	if opts.Interactive {
 		cmd.Stdin = os.Stdin

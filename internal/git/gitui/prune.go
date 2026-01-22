@@ -30,8 +30,9 @@ const (
 )
 
 type deleteCandidate struct {
-	branch plumbing.ReferenceName
-	commit plumbing.Hash
+	branch       plumbing.ReferenceName
+	commit       plumbing.Hash
+	worktreePath string
 }
 
 type noDeleteBranch struct {
@@ -43,6 +44,7 @@ func NewPruneBranchModel(
 	repo *git.Repo,
 	db meta.DB,
 	pruneFlag string,
+	pruneWorktrees bool,
 	targetBranches []plumbing.ReferenceName,
 	initialBranch string,
 	onDone func() tea.Cmd,
@@ -51,6 +53,7 @@ func NewPruneBranchModel(
 		repo:           repo,
 		db:             db,
 		pruneFlag:      pruneFlag,
+		pruneWorktrees: pruneWorktrees,
 		targetBranches: targetBranches,
 		initialBranch:  initialBranch,
 		spinner:        spinner.New(spinner.WithSpinner(spinner.Dot)),
@@ -64,6 +67,7 @@ type PruneBranchModel struct {
 	repo           *git.Repo
 	db             meta.DB
 	pruneFlag      string
+	pruneWorktrees bool
 	targetBranches []plumbing.ReferenceName
 	initialBranch  string
 	spinner        spinner.Model
@@ -195,7 +199,11 @@ func (vm *PruneBranchModel) View() string {
 func (vm *PruneBranchModel) viewCandidates() string {
 	sb := strings.Builder{}
 	for _, branch := range vm.deleteCandidates {
-		sb.WriteString(fmt.Sprintf("%s: %s\n", branch.branch.Short(), branch.commit.String()))
+		suffix := ""
+		if branch.worktreePath != "" {
+			suffix = fmt.Sprintf(" (removing worktree at %s)", branch.worktreePath)
+		}
+		sb.WriteString(fmt.Sprintf("%s: %s%s\n", branch.branch.Short(), branch.commit.String(), suffix))
 	}
 	return sb.String()
 }
@@ -219,6 +227,11 @@ func (vm *PruneBranchModel) runDelete() tea.Msg {
 	// child order.
 	for i := len(vm.deleteCandidates) - 1; i >= 0; i-- {
 		branch := vm.deleteCandidates[i]
+		if branch.worktreePath != "" {
+			if _, err := vm.repo.Git(context.Background(), "worktree", "remove", branch.worktreePath); err != nil {
+				return errors.Errorf("cannot remove worktree at %q: %v", branch.worktreePath, err)
+			}
+		}
 		if _, err := vm.repo.Git(context.Background(), "branch", "-D", branch.branch.Short()); err != nil {
 			return errors.Errorf("cannot delete merged branch %q: %v", branch.branch.Short(), err)
 		}
@@ -290,6 +303,16 @@ func (vm *PruneBranchModel) calculateMergedBranches() tea.Msg {
 	if err != nil {
 		return err
 	}
+	worktrees, err := vm.repo.ListWorktrees(context.Background())
+	if err != nil {
+		return err
+	}
+	worktreeByBranch := map[plumbing.ReferenceName]string{}
+	for _, wt := range worktrees {
+		if wt.Branch != "" {
+			worktreeByBranch[wt.Branch] = wt.Path
+		}
+	}
 	var noDeleteBranches []noDeleteBranch
 	var deleteCandidates []deleteCandidate
 	for _, br := range vm.targetBranches {
@@ -327,6 +350,20 @@ func (vm *PruneBranchModel) calculateMergedBranches() tea.Msg {
 			noDeleteBranches = append(
 				noDeleteBranches,
 				noDeleteBranch{branch: br, reason: reasonPRHeadIsDifferent},
+			)
+			continue
+		}
+		if worktreePath, ok := worktreeByBranch[br]; ok && worktreePath != vm.repo.Dir() {
+			if vm.pruneWorktrees {
+				deleteCandidates = append(
+					deleteCandidates,
+					deleteCandidate{branch: br, commit: ref.Hash(), worktreePath: worktreePath},
+				)
+				continue
+			}
+			noDeleteBranches = append(
+				noDeleteBranches,
+				noDeleteBranch{branch: br, reason: fmt.Sprintf("branch is checked out in worktree at %s", worktreePath)},
 			)
 			continue
 		}

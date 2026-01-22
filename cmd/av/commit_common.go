@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 
 	"emperror.dev/errors"
@@ -113,6 +114,9 @@ func (vm *postCommitRestackViewModel) writeState(state *sequencerui.RestackState
 }
 
 func (vm *postCommitRestackViewModel) createState() (*sequencerui.RestackState, error) {
+	if err := vm.repo.CheckWorktreesClean(context.Background(), "av restack"); err != nil {
+		return nil, err
+	}
 	currentBranch, err := vm.repo.CurrentBranchName()
 	if err != nil {
 		return nil, err
@@ -122,6 +126,7 @@ func (vm *postCommitRestackViewModel) createState() (*sequencerui.RestackState, 
 	}
 	var state sequencerui.RestackState
 	state.InitialBranch = currentBranch
+	state.InitialWorktreeDir = vm.repo.Dir()
 	state.RelatedBranches = []string{currentBranch}
 	ops, err := planner.PlanForAmend(
 		vm.db.ReadTx(),

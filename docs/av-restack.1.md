@@ -17,12 +17,18 @@ branch is amended or has a new commit, the children branches need to be rebased
 on the new parent. This command does the rebase operation for all the branches
 in the current stack. This command does not push the changes to the remote.
 
+`av restack` refuses to start if any worktree has uncommitted changes.
+
 ## REBASE CONFLICT
 
 Rebasing can cause a conflict. When a conflict happens, it prompts you to
 resolve the conflict, and continue with `av restack --continue`. This is
 similar to `git rebase --continue`, but it continues with syncing the rest of
 the branches.
+
+If the conflicted branch is checked out in a separate worktree, resolve the
+conflict in that worktree. The conflict message prints the worktree path to
+help locate it.
 
 ## OPTIONS
 

@@ -26,6 +26,8 @@ type RebaseOpts struct {
 	// If set, this is the branch that will be rebased; otherwise, the current
 	// branch is rebased.
 	Branch string
+	// If specified, run the rebase from this working directory.
+	Dir string
 }
 
 func (r *Repo) Rebase(ctx context.Context, opts RebaseOpts) (*Output, error) {
@@ -40,14 +42,17 @@ func (r *Repo) Rebase(ctx context.Context, opts RebaseOpts) (*Output, error) {
 			// specify `true` here (which is a command that does nothing and
 			// simply exits 0) to disable the editor.
 			Env: []string{"GIT_EDITOR=true"},
+			Dir: opts.Dir,
 		})
 	} else if opts.Abort {
 		return r.Run(ctx, &RunOpts{
 			Args: []string{"rebase", "--abort"},
+			Dir:  opts.Dir,
 		})
 	} else if opts.Skip {
 		return r.Run(ctx, &RunOpts{
 			Args: []string{"rebase", "--skip"},
+			Dir:  opts.Dir,
 		})
 	}
 	if opts.Onto != "" {
@@ -58,7 +63,7 @@ func (r *Repo) Rebase(ctx context.Context, opts RebaseOpts) (*Output, error) {
 		args = append(args, opts.Branch)
 	}
 
-	return r.Run(ctx, &RunOpts{Args: args})
+	return r.Run(ctx, &RunOpts{Args: args, Dir: opts.Dir})
 }
 
 // RebaseParse runs a `git rebase` and parses the output into a RebaseResult.

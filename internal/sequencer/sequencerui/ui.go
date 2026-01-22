@@ -45,10 +45,11 @@ func NewRestackModel(
 }
 
 type RestackState struct {
-	InitialBranch   string
-	RestackingAll   bool
-	RelatedBranches []string
-	Seq             *sequencer.Sequencer
+	InitialBranch      string
+	InitialWorktreeDir string
+	RestackingAll      bool
+	RelatedBranches    []string
+	Seq                *sequencer.Sequencer
 }
 
 type RestackProgress struct {
@@ -88,8 +89,10 @@ func (vm *RestackModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil && msg.result == nil {
 			// Finished the sequence.
 			if vm.state.InitialBranch != "" {
-				if _, err := vm.repo.CheckoutBranch(context.Background(), &git.CheckoutBranch{Name: vm.state.InitialBranch}); err != nil {
-					return vm, uiutils.ErrCmd(err)
+				if vm.state.InitialWorktreeDir == "" || vm.state.InitialWorktreeDir == vm.repo.Dir() {
+					if _, err := vm.repo.CheckoutBranch(context.Background(), &git.CheckoutBranch{Name: vm.state.InitialBranch}); err != nil {
+						return vm, uiutils.ErrCmd(err)
+					}
 				}
 			}
 			if vm.abortedBranch != "" {
@@ -201,6 +204,9 @@ func (vm *RestackModel) View() string {
 			) + "\n",
 		)
 		sb.WriteString(vm.rebaseConflictErrorHeadline + "\n")
+		if vm.state.Seq.CurrentSyncWorktreeDir != "" {
+			sb.WriteString("Worktree: " + vm.state.Seq.CurrentSyncWorktreeDir + "\n")
+		}
 		sb.WriteString(vm.rebaseConflictHint + "\n")
 		sb.WriteString("\n")
 		sb.WriteString(

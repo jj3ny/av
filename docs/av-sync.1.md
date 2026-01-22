@@ -8,7 +8,7 @@ av-sync - Synchronize stacked branches with GitHub
 
 ```synopsis
 av sync [--all | --current] [--push=(yes|no|ask)] [--prune=(yes|no|ask)]
-        [--rebase-to-trunk] [--continue | --abort | --skip]
+        [--prune-worktrees] [--rebase-to-trunk] [--continue | --abort | --skip]
 ```
 
 ## DESCRIPTION
@@ -16,6 +16,8 @@ av sync [--all | --current] [--push=(yes|no|ask)] [--prune=(yes|no|ask)]
 `av sync` is a command to fetch and push the changes to the remote GitHub
 repository. This command fetches from the remote, restacks the branches, and
 pushes the changes back to the remote.
+
+`av sync` refuses to start if any worktree has uncommitted changes.
 
 Note that currently, this overwrites the remote with force. This can overwrite
 any changes happen on GitHub. To avoid this, pull or manually cherry-pick the
@@ -30,6 +32,10 @@ Rebasing can cause a conflict. When a conflict happens, it prompts you to
 resolve the conflict, and continue with `av sync --continue`. This is similar
 to `git rebase --continue`, but it continues with syncing the rest of
 the branches.
+
+If the conflicted branch is checked out in a separate worktree, resolve the
+conflict in that worktree. The conflict message prints the worktree path to
+help locate it.
 
 ## REBASING THE STACK ROOT TO TRUNK
 
@@ -79,6 +85,11 @@ needed. Default is `ask`.
 `--prune=(yes|no|ask)`
 : Delete the merged branches. If `ask`, it prompts to you when there's a merged
 branch to delete. Default is `ask`.
+
+`--prune-worktrees`
+: When pruning, also remove worktrees that have merged branches checked out.
+  If not set, merged branches that are checked out in a worktree are skipped
+  with a warning. `--worktrees` is an alias for this flag.
 
 `--continue`
 : Continue an in-progress sync.

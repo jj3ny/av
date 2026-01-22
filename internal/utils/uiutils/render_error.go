@@ -2,6 +2,7 @@ package uiutils
 
 import (
 	"fmt"
+	"strings"
 
 	"emperror.dev/errors"
 	"github.com/charmbracelet/glamour"
@@ -34,6 +35,11 @@ Please run ` + "`av adopt`" + ` to adopt the parent branch first.
 `
 
 func RenderError(err error) string {
+	type dirtyWorktreesError interface {
+		DirtyWorktreeCommand() string
+		DirtyWorktreeDetails() []string
+	}
+
 	var style string
 	if lipgloss.HasDarkBackground() {
 		style = styles.DarkStyle
@@ -45,6 +51,20 @@ func RenderError(err error) string {
 		markdownText = noGitHubToken
 	} else if errors.Is(err, ErrParentNotAdopted) {
 		markdownText = parentNotAdopted
+	} else if dirtyErr := (dirtyWorktreesError)(nil); errors.As(err, &dirtyErr) {
+		cmd := strings.TrimSpace(dirtyErr.DirtyWorktreeCommand())
+		if cmd == "" {
+			cmd = "av"
+		}
+		details := dirtyErr.DirtyWorktreeDetails()
+		sb := strings.Builder{}
+		sb.WriteString("# ERROR: Cannot safely run `" + cmd + "`\n\n")
+		sb.WriteString("One or more worktrees have uncommitted changes. Clean or stash them and retry.\n\n")
+		sb.WriteString("## Dirty worktrees\n\n")
+		for _, line := range details {
+			sb.WriteString("- " + line + "\n")
+		}
+		markdownText = sb.String()
 	}
 
 	if markdownText != "" {

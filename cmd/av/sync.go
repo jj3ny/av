@@ -25,14 +25,15 @@ import (
 )
 
 var syncFlags struct {
-	All           bool
-	RebaseToTrunk bool
-	Current       bool
-	Abort         bool
-	Continue      bool
-	Skip          bool
-	Push          string
-	Prune         string
+	All            bool
+	RebaseToTrunk  bool
+	Current        bool
+	Abort          bool
+	Continue       bool
+	Skip           bool
+	Push           string
+	Prune          string
+	PruneWorktrees bool
 }
 
 var syncCmd = &cobra.Command{
@@ -114,6 +115,7 @@ type syncState struct {
 	TargetBranches []plumbing.ReferenceName
 	Prune          string
 	Push           string
+	PruneWorktrees bool
 }
 
 type syncViewModel struct {
@@ -181,6 +183,9 @@ func (vm *syncViewModel) initPreAvHook() tea.Cmd {
 
 func (vm *syncViewModel) initGitFetch() tea.Cmd {
 	ctx := context.Background()
+	if err := vm.repo.CheckWorktreesClean(ctx, "av sync"); err != nil {
+		return uiutils.ErrCmd(err)
+	}
 	status, err := vm.repo.Status(ctx)
 	if err != nil {
 		return uiutils.ErrCmd(err)
@@ -287,6 +292,7 @@ func (vm *syncViewModel) initPruneBranches() tea.Cmd {
 		vm.repo,
 		vm.db,
 		vm.state.Prune,
+		vm.state.PruneWorktrees,
 		vm.state.TargetBranches,
 		vm.restackState.InitialBranch,
 		func() tea.Cmd {
@@ -321,8 +327,9 @@ func (vm *syncViewModel) createState() (*savedSyncState, error) {
 	state := savedSyncState{
 		RestackState: &sequencerui.RestackState{},
 		SyncState: &syncState{
-			Push:  syncFlags.Push,
-			Prune: syncFlags.Prune,
+			Push:           syncFlags.Push,
+			Prune:          syncFlags.Prune,
+			PruneWorktrees: syncFlags.PruneWorktrees,
 		},
 	}
 	status, err := vm.repo.Status(ctx)
@@ -331,6 +338,7 @@ func (vm *syncViewModel) createState() (*savedSyncState, error) {
 	}
 	currentBranch := status.CurrentBranch
 	state.RestackState.InitialBranch = currentBranch
+	state.RestackState.InitialWorktreeDir = vm.repo.Dir()
 
 	var targetBranches []plumbing.ReferenceName
 	if syncFlags.All {
@@ -483,6 +491,14 @@ func init() {
 		"delete branches that have been merged into the parent branch\n(ask|yes|no)",
 	)
 	syncCmd.Flags().Lookup("prune").NoOptDefVal = "ask"
+	syncCmd.Flags().BoolVar(
+		&syncFlags.PruneWorktrees, "prune-worktrees", false,
+		"remove worktrees for merged branches when pruning",
+	)
+	syncCmd.Flags().BoolVar(
+		&syncFlags.PruneWorktrees, "worktrees", false,
+		"alias for --prune-worktrees",
+	)
 	syncCmd.Flags().BoolVar(
 		&syncFlags.RebaseToTrunk, "rebase-to-trunk", false,
 		"rebase the branches to the latest trunk always",

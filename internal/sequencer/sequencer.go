@@ -3,8 +3,6 @@ package sequencer
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"emperror.dev/errors"
 	"github.com/aviator-co/av/internal/git"
@@ -56,6 +54,8 @@ type Sequencer struct {
 	CurrentSyncRef plumbing.ReferenceName
 	// If the rebase is stopped, these fields are set.
 	SequenceInterruptedNewParentHash plumbing.Hash
+	// Worktree directory where the current rebase is running.
+	CurrentSyncWorktreeDir string
 
 	Operations []RestackOp
 }
@@ -117,22 +117,24 @@ func (seq *Sequencer) runFromInterruptedState(
 	if seq.SequenceInterruptedNewParentHash.IsZero() {
 		panic("broken interruption state: no new parent hash")
 	}
+	dir, err := seq.resolveWorktreeDir(ctx, repo, seq.CurrentSyncRef)
+	if err != nil {
+		return nil, err
+	}
 	if seqAbort {
-		// Abort the rebase if we need to
-		if stat, _ := os.Stat(filepath.Join(repo.GitDir(), "REBASE_HEAD")); stat != nil {
-			if _, err := repo.Rebase(ctx, git.RebaseOpts{Abort: true}); err != nil {
-				return nil, errors.Errorf("failed to abort in-progress rebase: %v", err)
-			}
+		if _, err := repo.Rebase(ctx, git.RebaseOpts{Abort: true, Dir: dir}); err != nil {
+			return nil, errors.Errorf("failed to abort in-progress rebase: %v", err)
 		}
 		seq.CurrentSyncRef = ""
 		seq.SequenceInterruptedNewParentHash = plumbing.ZeroHash
+		seq.CurrentSyncWorktreeDir = ""
 		return nil, nil
 	}
 	if seqContinue {
-		if err := seq.checkNoUnstagedChanges(ctx, repo); err != nil {
+		if err := seq.checkNoUnstagedChanges(ctx, repo, dir); err != nil {
 			return nil, err
 		}
-		result, err := repo.RebaseParse(ctx, git.RebaseOpts{Continue: true})
+		result, err := repo.RebaseParse(ctx, git.RebaseOpts{Continue: true, Dir: dir})
 		if err != nil {
 			return nil, errors.Errorf("failed to continue in-progress rebase: %v", err)
 		}
@@ -145,7 +147,7 @@ func (seq *Sequencer) runFromInterruptedState(
 		return result, nil
 	}
 	if seqSkip {
-		result, err := repo.RebaseParse(ctx, git.RebaseOpts{Skip: true})
+		result, err := repo.RebaseParse(ctx, git.RebaseOpts{Skip: true, Dir: dir})
 		if err != nil {
 			return nil, errors.Errorf("failed to skip in-progress rebase: %v", err)
 		}
@@ -226,11 +228,21 @@ func (seq *Sequencer) rebaseBranch(
 
 	var result *git.RebaseResult
 	if !skipGitRebase {
+		worktreeDir := repo.Dir()
+		branchArg := op.Name.Short()
+		if dir, ok, err := repo.WorktreeDirForBranch(ctx, op.Name); err != nil {
+			return nil, err
+		} else if ok {
+			worktreeDir = dir
+			branchArg = ""
+		}
+		seq.CurrentSyncWorktreeDir = worktreeDir
 		// The commits from `rebaseFrom` to `snapshot.Name` should be rebased onto `rebaseOnto`.
 		opts := git.RebaseOpts{
-			Branch:   op.Name.Short(),
+			Branch:   branchArg,
 			Upstream: branchingPoint.String(),
 			Onto:     newParentHash.String(),
+			Dir:      worktreeDir,
 		}
 		var err error
 		result, err = repo.RebaseParse(ctx, opts)
@@ -258,14 +270,34 @@ func (seq *Sequencer) rebaseBranch(
 	return result, nil
 }
 
-func (seq *Sequencer) checkNoUnstagedChanges(ctx context.Context, repo *git.Repo) error {
-	diff, err := repo.Diff(ctx, &git.DiffOpts{Quiet: true})
+func (seq *Sequencer) resolveWorktreeDir(
+	ctx context.Context,
+	repo *git.Repo,
+	ref plumbing.ReferenceName,
+) (string, error) {
+	if seq.CurrentSyncWorktreeDir != "" {
+		return seq.CurrentSyncWorktreeDir, nil
+	}
+	if ref != "" {
+		if dir, ok, err := repo.WorktreeDirForBranch(ctx, ref); err != nil {
+			return "", err
+		} else if ok {
+			seq.CurrentSyncWorktreeDir = dir
+			return dir, nil
+		}
+	}
+	seq.CurrentSyncWorktreeDir = repo.Dir()
+	return seq.CurrentSyncWorktreeDir, nil
+}
+
+func (seq *Sequencer) checkNoUnstagedChanges(ctx context.Context, repo *git.Repo, dir string) error {
+	diff, err := repo.Diff(ctx, &git.DiffOpts{Quiet: true, Dir: dir})
 	if err != nil {
 		return err
 	}
 	if !diff.Empty {
 		return errors.New(
-			"refusing to sync: there are unstaged changes in the working tree (use `git add` to stage changes)",
+			"refusing to continue: there are unstaged changes in the working tree (use `git add` to stage changes)",
 		)
 	}
 	return nil
@@ -289,6 +321,7 @@ func (seq *Sequencer) postRebaseBranchUpdate(db meta.DB, newParentHash plumbing.
 		return err
 	}
 	seq.SequenceInterruptedNewParentHash = plumbing.ZeroHash
+	seq.CurrentSyncWorktreeDir = ""
 	for i, op := range seq.Operations {
 		if op.Name == seq.CurrentSyncRef {
 			if i+1 < len(seq.Operations) {

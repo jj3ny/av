@@ -181,8 +181,12 @@ func (vm *restackViewModel) createState() (*sequencerui.RestackState, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := vm.repo.CheckWorktreesClean(ctx, "av restack"); err != nil {
+		return nil, err
+	}
 	currentBranch := status.CurrentBranch
 	state.InitialBranch = currentBranch
+	state.InitialWorktreeDir = vm.repo.Dir()
 
 	if restackFlags.All {
 		state.RestackingAll = true
